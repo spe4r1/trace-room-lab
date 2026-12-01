@@ -13,6 +13,13 @@ const TraceSearch = (() => {
     coverage: ["전부 통과했어", "모두 통과한 거야", "점검을 다 통과했나요", "조치 필요가 0건이면 다 통과한 거야", "몇 개가 기준을 충족했어", "판정 가능한 항목은 몇 개야"],
     missing: ["어떤 기록이 부족해", "판단 보류 이유", "빠진 증거를 보여줘", "미수집 항목", "수집되지 않은 기록"]
   };
+  const groups = {
+    fixed: ["개선된 항목", row => row.status === "resolved"],
+    priority: ["먼저 확인할 항목", row => row.after.state === "review"],
+    missing: ["추가 기록이 필요한 항목", row => row.status === "unknown" || row.before.state === "unknown"],
+    header: ["응답 헤더 점검 결과", row => row.agent === "header"],
+    cookie: ["세션 쿠키 점검 결과", row => row.agent === "cookie"]
+  };
   const stopWords = new Set(["알려줘", "보여줘", "어떤", "있어", "확인해", "어때", "줘"]);
   function tokens(text) {
     const words = text.normalize("NFKC").toLowerCase().match(/[a-z0-9가-힣]+/gu) || [];
@@ -29,39 +36,58 @@ const TraceSearch = (() => {
     }
     return counts;
   }
-  const corpus = Object.entries(examples).flatMap(([intent, phrases]) =>
-    phrases.map(phrase => ({ intent, terms: tokens(phrase) })));
-  const docFrequency = new Map();
-  for (const { terms } of corpus) {
-    for (const term of terms.keys()) docFrequency.set(term, (docFrequency.get(term) || 0) + 1);
-  }
-  function vector(terms) {
-    const weights = new Map();
+  function normalizeWeights(counts, index) {
     let squared = 0;
-    for (const [term, count] of terms) {
-      const weight = (1 + Math.log(count)) * (1 + Math.log((1 + corpus.length) / (1 + (docFrequency.get(term) || 0))));
-      weights.set(term, weight);
+    for (const [term, count] of counts) {
+      const idf = index.terms.get(term)?.idf ?? index.unseenIdf;
+      const weight = (1 + Math.log(count)) * idf;
+      counts.set(term, weight);
       squared += weight * weight;
     }
     const length = Math.sqrt(squared) || 1;
-    for (const [term, weight] of weights) weights.set(term, weight / length);
-    return weights;
+    for (const [term, weight] of counts) counts.set(term, weight / length);
+    return counts;
   }
-  const index = corpus.map(({ intent, terms }) => ({ intent, weights: vector(terms) }));
+  function buildIndex() {
+    const corpus = Object.entries(examples).flatMap(([intent, phrases]) =>
+      phrases.map(phrase => ({ intent, counts: tokens(phrase) })));
+    const frequencies = new Map();
+    for (const { counts } of corpus) {
+      for (const term of counts.keys()) frequencies.set(term, (frequencies.get(term) || 0) + 1);
+    }
+    const index = { terms: new Map(), intents: corpus.map(doc => doc.intent), unseenIdf: 1 + Math.log(1 + corpus.length) };
+    for (const [term, frequency] of frequencies) {
+      index.terms.set(term, { idf: 1 + Math.log((1 + corpus.length) / (1 + frequency)), matches: [] });
+    }
+    corpus.forEach(({ counts }, doc) => {
+      for (const [term, weight] of normalizeWeights(counts, index)) {
+        index.terms.get(term).matches.push({ doc, weight });
+      }
+    });
+    return index;
+  }
+  let searchIndex;
   function requestedIds(question) {
     const text = question.slice(0, 240).normalize("NFKC").toUpperCase();
     const ids = text.match(/(?<![A-Z0-9_-])(?:AUTH|COOKIE|HDR)-[0-9]+(?![A-Z0-9_-])/g) || [];
     return [...new Set(ids)];
   }
   function similarIntent(question) {
-    const query = vector(tokens(question.trim().slice(0, 240)));
-    let best = { intent: null, score: 0 };
-    for (const { intent, weights } of index) {
-      let score = 0;
-      for (const [term, weight] of query) score += weight * (weights.get(term) || 0);
-      if (score > best.score) best = { intent, score };
+    const counts = tokens(question.trim().slice(0, 240));
+    if (!counts.size) return null;
+    searchIndex ??= buildIndex();
+    const scores = new Float64Array(searchIndex.intents.length);
+    for (const [term, weight] of normalizeWeights(counts, searchIndex)) {
+      const termInfo = searchIndex.terms.get(term);
+      if (!termInfo) continue;
+      for (const match of termInfo.matches) scores[match.doc] += weight * match.weight;
     }
-    return best.score >= 0.28 ? best.intent : null;
+    // Iterating in corpus order preserves the original tie-breaking rule.
+    let best = 0;
+    for (let i = 1; i < scores.length; i++) {
+      if (scores[i] > scores[best]) best = i;
+    }
+    return scores[best] >= 0.28 ? searchIndex.intents[best] : null;
   }
   function route(question) {
     const ids = requestedIds(question);
@@ -89,15 +115,8 @@ const TraceSearch = (() => {
         rows
       };
     }
-    const configs = {
-      fixed: ["개선된 항목", row => row.status === "resolved"],
-      priority: ["먼저 확인할 항목", row => row.after.state === "review"],
-      missing: ["추가 기록이 필요한 항목", row => row.status === "unknown" || row.before.state === "unknown"],
-      header: ["응답 헤더 점검 결과", row => row.agent === "header"],
-      cookie: ["세션 쿠키 점검 결과", row => row.agent === "cookie"]
-    };
     if (!intent) return { title: "관련 근거를 찾지 못했습니다.", rows: [], note: "로그인 실패율, 쿠키 속성, 응답 헤더, 조치 순서 중 하나를 질문해 보세요." };
-    const [title, select] = configs[intent] || ["질문과 연결된 점검 결과", row => row.id === intent];
+    const [title, select] = groups[intent] || ["질문과 연결된 점검 결과", row => row.id === intent];
     const rows = report.rows.filter(select);
     if (intent === "priority" && !rows.length && report.unknown) {
       return { title, rows, note: `확인된 조치 대상은 0개이며, 현재 기록이 부족한 ${report.unknown}개 항목은 판단 보류입니다.` };

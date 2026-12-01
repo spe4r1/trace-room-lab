@@ -67,6 +67,10 @@ test("offline retrieval routes paraphrases and declines unrelated questions", ()
     ["수집되지 않은 데이터", "missing"], ["오늘 점심 메뉴 추천", null], ["날씨 알려줘", null], ["", null]
   ]) assert.equal(route(q), intent, q);
 });
+test("unmatched query terms still affect confidence when a question contains a known phrase", () => {
+  assert.equal(route("로그인 실패율"), "AUTH-01");
+  assert.equal(route("로그인 실패율 대신 다음 주 동아리 체육대회 좌석 배치와 간식 구매 계획표를 만들어 줘"), null);
+});
 test("priority and group answers refer to the same evidence IDs as the report", () => {
   const report = analyze(samples.release);
   assert.deepEqual(answer("조치 우선순위", report).rows.map(r => r.id), ["AUTH-01", "COOKIE-01"]);
