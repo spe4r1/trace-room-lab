@@ -93,6 +93,28 @@ flowchart TD
 node --test
 ```
 
+## Codex에서 같은 기록 검토하기
+
+저장소를 Codex 프로젝트로 열고 아래처럼 요청한다. 브라우저는 JavaScript로 점검을 실행하고, Codex는 저장소에 포함된 [trace-room-review 스킬](.agents/skills/trace-room-review/SKILL.md)을 읽어 같은 엔진의 출력을 설명한다. Codex에서 이 스킬을 실행할 때는 Node.js 22 이상이 필요하다.
+
+```text
+$trace-room-review 첫 배포 예시에서 로그인 실패가 얼마나 늘었는지 근거와 함께 알려줘.
+$trace-room-review 일부 기록 누락 예시에서 조치 필요가 0건인 이유를 설명해 줘.
+```
+
+첫 요청에서 확인할 근거는 `AUTH-01`의 2/50회 → 12/50회, **20%p 상승**이다. 두 번째 요청에서는 한 항목만 충족을 확인했고 **네 항목은 판단 보류**다. CLI로 같은 결과를 확인하려면 저장소 루트에서 `node .agents/skills/trace-room-review/scripts/review.cjs --demo partial`을 실행한다.
+
+### 기존 에이전트의 스킬에서 가져온 설계
+
+| 살펴본 원본 | 원본에서 확인한 설계 | TraceRoom에 적용한 결정 |
+| --- | --- | --- |
+| [PentestGPT에 포함된 triage](https://github.com/GreyDGL/PentestGPT/blob/e8b1bb77d1ac00329675cec3b060aba971ec1ac8/.agents/skills/triage/SKILL.md#L24-L45) | 이슈의 종류와 진행 상태를 따로 기록하며, 정보 부족도 하나의 상태로 둔다. | 어떤 항목인지는 점검 ID로, 판정 가능 여부는 상태로 전달한다. 이전 기록 부족과 현재 기록 부족을 구분한다. |
+| [PentestGPT에 포함된 handoff](https://github.com/GreyDGL/PentestGPT/blob/e8b1bb77d1ac00329675cec3b060aba971ec1ac8/.agents/skills/handoff/SKILL.md#L8-L16) | 다음 담당자가 이미 있는 산출물을 찾아갈 수 있게 참조를 남기고, 그 사람이 이어서 할 일에 맞춰 인계한다. | 질문에 해당하는 ID와 전후 관측값을 함께 제시해 발표자도 화면에서 같은 근거를 찾을 수 있게 한다. |
+| [Strix의 수정 검토 스킬](https://github.com/usestrix/strix/blob/e458d8a76152c34f35965326cf484f7803be923f/skills/fix-security-vulnerabilities-with-strix/SKILL.md#L75-L77) | 최종 보고에서 발견 항목마다 수정 내용과 검증 결과를 연결한다. | 같은 ID의 이전 미충족과 현재 충족을 둘 다 확인했을 때 ‘개선’으로 보고한다. |
+| [PentAGI의 보고 역할 템플릿](https://github.com/vxcontrol/pentagi/blob/cffed9485aa1cca70762cd08a57ac62a80406258/backend/pkg/templates/prompts/reporter.tmpl#L23-L36) | 보고 담당이 하위 작업의 결과와 남은 작업을 읽고 완료 주장에 근거가 있는지 확인한다. | 전체 요약에 조치 필요와 판단 보류 건수를 함께 적어, 자료가 없는 항목도 드러낸다. |
+
+PentestGPT에서 확인한 두 파일은 프로젝트 유지보수용이며 원출처는 `mattpocock/skills`다. PentAGI의 해당 커밋에는 `SKILL.md`가 없어 보고 역할의 템플릿을 비교했다. 위 원본은 설계 참고 자료이며, TraceRoom의 스킬과 실행 코드는 이 저장소에서 작성했다. [PentestGPT 출처 기록](https://github.com/GreyDGL/PentestGPT/blob/e8b1bb77d1ac00329675cec3b060aba971ec1ac8/skills-lock.json)
+
 ## 5분 발표 순서
 
 | 시간 | 화면 | 설명할 내용 |
