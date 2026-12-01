@@ -1,6 +1,7 @@
 const byId = id => document.getElementById(id);
 const { agents, statuses, analyze, rateChange } = TraceEngine;
 let report;
+let findingNodes;
 let activeFilter = "all";
 let imported = null;
 let uploadVersion = 0;
@@ -25,9 +26,8 @@ function actionLabel(row) {
   if (row.after.state === "review") return ["다음 조치", row.action];
   return ["재점검 기준", row.purpose];
 }
-function evidenceRow(row, expanded) {
+function evidenceRow(row) {
   const details = el("details", "finding");
-  details.open = expanded;
   const summary = el("summary", "finding-heading");
   const identity = el("div", "identity");
   identity.append(el("span", "code", row.id), el("span", "finding-title", row.title));
@@ -39,7 +39,8 @@ function evidenceRow(row, expanded) {
   const action = el("p", "action-line");
   action.append(el("strong", "", label + " "), document.createTextNode(advice));
   body.append(evidence);
-  if (rateChange(row)) body.append(el("p", "delta", rateChange(row)));
+  const change = rateChange(row);
+  if (change) body.append(el("p", "delta", change));
   const source = el("a", "source", "OWASP 참고 문서");
   source.href = row.source;
   source.target = "_blank";
@@ -60,7 +61,9 @@ function renderRows() {
   for (const button of byId("filters").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", String(activeFilter === button.dataset.filter));
   }
-  byId("rows").replaceChildren(...visible.map((row, i) => evidenceRow(row, i === 0)));
+  const nodes = visible.map(row => findingNodes.get(row.id));
+  nodes.forEach((node, index) => { node.open = index === 0; });
+  byId("rows").replaceChildren(...nodes);
   if (!visible.length) byId("rows").append(el("p", "empty", "이 조건에 해당하는 점검 항목이 없습니다."));
 }
 function renderRoster() {
@@ -94,6 +97,7 @@ function show(input, name) {
   byId("previous").textContent = "이전 배포 " + next.previousIssues + "건";
   byId("answer").replaceChildren();
   byId("question").value = "";
+  findingNodes = new Map(next.rows.map(row => [row.id, evidenceRow(row)]));
   renderRows();
   renderRoster();
 }
@@ -210,7 +214,7 @@ harForm.addEventListener("submit", async event => {
 });
 byId("filters").addEventListener("click", event => {
   const key = event.target.closest("button")?.dataset.filter;
-  if (!key) return;
+  if (!key || key === activeFilter) return;
   activeFilter = key;
   renderRows();
 });
@@ -235,7 +239,8 @@ byId("export").addEventListener("click", () => {
   for (const row of report.rows) {
     const [label, advice] = actionLabel(row);
     lines.push(`[${row.id}] ${row.title} · ${statuses[row.status]}`, "이전  " + row.before.text, "현재  " + row.after.text);
-    if (rateChange(row)) lines.push(rateChange(row));
+    const change = rateChange(row);
+    if (change) lines.push(change);
     lines.push(label + "  " + advice, "참고  " + row.source, "");
   }
   save("\uFEFF" + lines.join("\r\n"), "text/plain;charset=utf-8", "trace-room-report.txt");
