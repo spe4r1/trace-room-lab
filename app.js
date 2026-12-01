@@ -84,6 +84,9 @@ function show(input, name) {
   byId("error").hidden = true;
   byId("service").textContent = next.service;
   byId("origin").textContent = name;
+  const evaluated = next.rows.length - next.unknown;
+  byId("coverage").textContent = `현재 ${evaluated}/${next.rows.length}개 판정` + (next.unknown ? ` · ${next.unknown}개 보류` : "");
+  byId("har-download").hidden = name !== "HAR 기록";
   byId("issues").textContent = next.currentIssues;
   byId("resolved").textContent = next.resolved;
   byId("added").textContent = next.added;
@@ -92,6 +95,17 @@ function show(input, name) {
   byId("question").value = "";
   renderRows();
   renderRoster();
+}
+function selectImport(input, label) {
+  show(input, label);
+  imported = { input, label };
+  let option = byId("sample").querySelector('[value="imported"]');
+  if (!option) {
+    option = new Option("", "imported");
+    byId("sample").add(option);
+  }
+  option.textContent = label === "HAR 기록" ? "불러온 HAR 비교" : "불러온 기록";
+  byId("sample").value = "imported";
 }
 function ask(question) {
   const search = TraceSearch.answer(question, report);
@@ -119,7 +133,8 @@ function save(text, type, filename) {
 byId("sample").addEventListener("change", event => {
   ++uploadVersion;
   const sample = event.target.value;
-  show(sample === "imported" ? imported : TraceExamples[sample], sample === "imported" ? "내 기록" : "시연 데이터");
+  if (sample === "imported") show(imported.input, imported.label);
+  else show(TraceExamples[sample], "시연 데이터");
 });
 byId("upload").addEventListener("change", async event => {
   const file = event.target.files[0];
@@ -133,16 +148,63 @@ byId("upload").addEventListener("change", async event => {
     let input;
     try { input = JSON.parse(text.replace(/^\uFEFF/, "")); }
     catch { throw Error("유효한 JSON 파일을 선택하세요. 다운로드한 예시의 형식을 확인하세요."); }
-    show(input, "내 기록");
-    imported = input;
-    if (!byId("sample").querySelector('[value="imported"]')) {
-      byId("sample").add(new Option("불러온 기록", "imported"));
-    }
-    byId("sample").value = "imported";
+    selectImport(input, "내 기록");
   } catch (error) {
     if (version !== uploadVersion) return;
     byId("error").textContent = error.message;
     byId("error").hidden = false;
+  }
+});
+
+const harDialog = byId("har-dialog");
+const harForm = byId("har-form");
+const harSubmit = byId("submit-har");
+function resetHarFeedback() {
+  ++uploadVersion;
+  byId("har-error").hidden = true;
+  harSubmit.disabled = false;
+  harSubmit.textContent = "두 기록 비교";
+}
+byId("open-har").addEventListener("click", () => {
+  resetHarFeedback();
+  harDialog.showModal();
+});
+byId("cancel-har").addEventListener("click", () => harDialog.close());
+harDialog.addEventListener("close", () => {
+  harForm.reset();
+  resetHarFeedback();
+});
+harForm.addEventListener("input", resetHarFeedback);
+async function readHar(file, label) {
+  if (!file || file.size > 20 * 1024 * 1024) throw Error(label + " 기록은 20 MiB 이하의 HAR 파일로 선택하세요.");
+  const text = await file.text();
+  try { return JSON.parse(text.replace(/^\uFEFF/, "")); }
+  catch { throw Error(label + " 파일의 HAR JSON 문법을 확인하세요."); }
+}
+harForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const version = ++uploadVersion;
+  const options = { page: byId("har-page").value, cookieName: byId("har-cookie").value };
+  byId("har-error").hidden = true;
+  harSubmit.disabled = true;
+  harSubmit.textContent = "기록 읽는 중…";
+  try {
+    const [before, after] = await Promise.all([
+      readHar(byId("har-before").files[0], "이전"), readHar(byId("har-after").files[0], "현재")
+    ]);
+    if (version !== uploadVersion || !harDialog.open) return;
+    const input = TraceHar.compare(before, after, options);
+    selectImport(input, "HAR 기록");
+    harDialog.close();
+  } catch (error) {
+    if (version !== uploadVersion || !harDialog.open) return;
+    byId("har-error").textContent = error.message;
+    byId("har-error").hidden = false;
+  } finally {
+    if (version === uploadVersion) {
+      harSubmit.disabled = false;
+      harSubmit.textContent = "두 기록 비교";
+    }
   }
 });
 byId("filters").addEventListener("click", event => {
@@ -162,6 +224,9 @@ document.querySelector(".suggestions").addEventListener("click", event => {
 });
 byId("example-download").addEventListener("click", () => {
   save(JSON.stringify(TraceExamples.release, null, 2) + "\n", "application/json", "trace-example.json");
+});
+byId("har-download").addEventListener("click", () => {
+  save(JSON.stringify(imported.input, null, 2) + "\n", "application/json", "trace-har-review.json");
 });
 byId("export").addEventListener("click", () => {
   const lines = ["TraceRoom 배포 보안 리뷰", report.service, "",

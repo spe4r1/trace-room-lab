@@ -5,3 +5,6 @@ coverage/
 .DS_Store
 Thumbs.db
 *.local.json
+*.har
+!examples/har/before.har
+!examples/har/after.har

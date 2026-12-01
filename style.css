@@ -87,5 +87,19 @@ form button{background:#184a4a;color:white;border-color:#184a4a;white-space:nowr
 .error{border-radius:7px;border:1px solid #e0b8ac;background:#fff1ec;color:#822c17;padding:10px 16px;margin:0 0 12px}
 footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);color:var(--muted);padding:12px 0 22px;font-size:.84rem}
 footer button{border:0;background:transparent;color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.actions{flex-wrap:wrap}
+dialog{width:min(520px,calc(100% - 32px));max-height:90vh;overflow:auto;border:1px solid var(--line);border-radius:14px;padding:24px;color:var(--ink)}
+dialog::backdrop{background:rgba(12,37,39,.52)}
+dialog>p{color:var(--muted);margin:8px 0 16px}
+#har-form{display:grid;gap:15px}
+.har-files{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#har-form label{font-size:.92rem;font-weight:650}
+#har-form label small{font-weight:400;color:var(--muted)}
+#har-form label input{display:block;margin-top:6px;background:white}
+#har-form input[type=file]{font-size:.82rem;padding:7px 4px}
+.har-buttons{display:flex;justify-content:flex-end;gap:8px}
+#cancel-har{background:white;color:var(--ink);border-color:var(--line)}
+#submit-har:disabled{opacity:.65}
+@media(max-width:500px){.har-files{grid-template-columns:1fr}footer{flex-wrap:wrap}}
 @media(max-width:960px){.wrap{width:calc(100% - 40px)}.layout{grid-template-columns:minmax(0,1.55fr) minmax(255px,1fr)}.summary{grid-template-columns:1.4fr repeat(3,1fr)}.sample,.stat{padding:0 14px}.finding-heading{gap:8px}.identity{gap:6px;flex-wrap:wrap}}
 @media(max-width:760px){.wrap{width:calc(100% - 32px)}.mast-inner{height:53px}.heading{align-items:flex-start;flex-direction:column;margin-top:24px;gap:14px}.summary{grid-template-columns:repeat(3,1fr);padding:0 0 17px}.sample{grid-column:1/-1;border-bottom:1px solid #406367;padding:15px 16px;margin-bottom:16px}.stat:nth-child(2){border:0}.stat{padding:0 10px}.stat span{font-size:.83rem}.stat small{font-size:.76rem}.layout{grid-template-columns:1fr}.evidence-panel .panel-heading{padding:17px 15px 0}.tabs{margin:12px 15px}.finding-heading{padding:12px 15px}.finding-body{padding:0 15px 14px}.identity{display:block}.identity .code{display:block}.observations{gap:6px}.observation{padding:7px 8px}.ask,.agents{padding:16px}}

@@ -18,6 +18,8 @@ node .agents/skills/trace-room-review/scripts/review.cjs --demo release
 
 첫 배포 예시는 `release`, 후속 배포는 `fixed`, 일부 기록 누락은 `partial`이다. 시연을 요청하면 예시 이름을 답변에 표시한다. 실제 서비스를 물었는데 기록이 없으면 해당 서비스의 TraceRoom JSON을 요청한다. 입력 형식과 최소 예시는 [프로젝트 README](../../../README.md#직접-넣을-데이터)에 있다. 파일 오류가 나면 출력된 오류를 알려주고 그 입력의 판정은 보류한다.
 
+브라우저의 HAR 비교에서 내려받은 `trace-har-review.json`도 같은 `--file` 입력이다. 이 파일에 로그인 집계가 없으면 실패율은 보류한다. 쿠키 속성 생략은 미수집으로 해석한다.
+
 ## 근거 선택
 
 | 질문 | 읽을 결과 | 답변에 필요한 근거 |
