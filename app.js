@@ -87,6 +87,7 @@ function show(input, name) {
   const evaluated = next.rows.length - next.unknown;
   byId("coverage").textContent = `현재 ${evaluated}/${next.rows.length}개 판정` + (next.unknown ? ` · ${next.unknown}개 보류` : "");
   byId("har-download").hidden = name !== "HAR 기록";
+  byId("evidence-question").textContent = next.unknown ? "전부 통과했어?" : "로그인 실패가 늘었어?";
   byId("issues").textContent = next.currentIssues;
   byId("resolved").textContent = next.resolved;
   byId("added").textContent = next.added;

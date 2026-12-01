@@ -10,6 +10,7 @@ const TraceSearch = (() => {
     header: ["응답 헤더 상태", "헤더 점검 결과", "웹 응답 설정", "헤더 설정 전체"],
     fixed: ["배포 후 개선된 항목", "어떤 문제가 해결됐어", "수정한 부분을 보여줘", "무엇이 좋아졌어"],
     priority: ["무엇부터 고칠까", "조치 우선순위", "남은 문제는 뭐야", "어디부터 확인할까", "지금 확인할 문제"],
+    coverage: ["전부 통과했어", "모두 통과한 거야", "점검을 다 통과했나요", "조치 필요가 0건이면 다 통과한 거야", "몇 개가 기준을 충족했어", "판정 가능한 항목은 몇 개야"],
     missing: ["어떤 기록이 부족해", "판단 보류 이유", "빠진 증거를 보여줘", "미수집 항목", "수집되지 않은 기록"]
   };
   const stopWords = new Set(["알려줘", "보여줘", "어떤", "있어", "확인해", "어때", "줘"]);
@@ -59,6 +60,15 @@ const TraceSearch = (() => {
   }
   function answer(question, report) {
     const intent = route(question);
+    if (intent === "coverage") {
+      const rows = report.rows.filter(row => row.after.state !== "pass");
+      const total = report.rows.length;
+      return {
+        title: `현재 점검 ${total}개 중 ${total - rows.length}개 충족`,
+        note: `조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`,
+        rows
+      };
+    }
     const configs = {
       fixed: ["개선된 항목", row => row.status === "resolved"],
       priority: ["먼저 확인할 항목", row => row.after.state === "review"],
@@ -69,6 +79,9 @@ const TraceSearch = (() => {
     if (!intent) return { title: "관련 근거를 찾지 못했습니다.", rows: [], note: "로그인 실패율, 쿠키 속성, 응답 헤더, 조치 순서 중 하나를 질문해 보세요." };
     const [title, select] = configs[intent] || ["질문과 연결된 점검 결과", row => row.id === intent];
     const rows = report.rows.filter(select);
+    if (intent === "priority" && !rows.length && report.unknown) {
+      return { title, rows, note: `확인된 조치 대상은 0개이며, 현재 기록이 부족한 ${report.unknown}개 항목은 판단 보류입니다.` };
+    }
     return { title, rows, note: rows.length ? "" : "이번 두 기록에서 이 조건에 해당하는 항목은 0건입니다." };
   }
   return { route, answer };

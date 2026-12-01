@@ -73,3 +73,20 @@ test("priority and group answers refer to the same evidence IDs as the report", 
   assert.deepEqual(answer("쿠키 설정을 보여줘", report).rows.map(r => r.agent), ["cookie", "cookie"]);
   assert.deepEqual(answer("점심 추천", report).rows, []);
 });
+
+test("coverage answers distinguish a missing record from a confirmed pass across releases", () => {
+  for (const sample of [samples.release, samples.fixed, samples.partial]) {
+    const report = analyze(sample);
+    const result = answer("전부 통과한 거야?", report);
+    const passed = report.rows.filter(row => row.after.state === "pass").length;
+    assert.equal(result.title, `현재 점검 5개 중 ${passed}개 충족`);
+    assert.equal(result.note, `조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`);
+    assert.deepEqual(result.rows, report.rows.filter(row => row.after.state !== "pass"));
+  }
+});
+
+test("a priority query with zero confirmed issues mentions unmeasured checks", () => {
+  const result = answer("무엇부터 고칠까?", analyze(samples.partial));
+  assert.match(result.note, /조치 대상은 0개/);
+  assert.match(result.note, /4개 항목은 판단 보류/);
+});
