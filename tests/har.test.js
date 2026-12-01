@@ -104,3 +104,49 @@ test("invalid archives and captures containing no eligible documents identify th
   entry(data).request.url = "file:///tmp/example";
   assert.throws(() => compare(data, data), /문서를 찾지 못했습니다/);
 });
+
+test("a single Content-Type identifies HTML when capture metadata is empty", () => {
+  const data = example("after");
+  const r = entry(data).response;
+  r.content.mimeType = "";
+  r.headers = [{name: "content-TYPE", value: "Text/HTML; charset=UTF-8"},
+    {name: " X-Content-Type-Options ", value: "nosniff"}];
+  assert.equal(compare(data, data).current.headers["x-content-type-options"], "nosniff");
+  r.content.mimeType = "image/png";
+  assert.throws(() => compare(data, data), /문서를 찾지 못했습니다/);
+  delete r.content;
+  r.headers.push({name: "Content-Type", value: "image/png"});
+  assert.throws(() => compare(data, data), /문서를 찾지 못했습니다/);
+});
+
+test("a cookie with a different scope cannot resolve an older cookie's failing flags", () => {
+  const b = example("before");
+  const a = example("after");
+  const oldCookie = entry(b).response.cookies[0];
+  const newCookie = entry(a).response.cookies[0];
+  Object.assign(oldCookie, {domain: ".PORTAL.EXAMPLE", path: "/staff"});
+  Object.assign(newCookie, {domain: "portal.example", path: "/club"});
+  const comparePair = () => compare(b, a, {cookieName: "session"});
+  const setting = () => analyze(comparePair()).rows.find(row => row.id === "COOKIE-02");
+  assert.equal(setting().before.state, "unknown");
+  assert.equal(setting().status, "clear");
+  assert.equal(comparePair().current.sessionCookie.secure, true);
+  newCookie.path = oldCookie.path;
+  assert.equal(setting().status, "resolved");
+  newCookie.domain = "example";
+  assert.equal(setting().before.state, "unknown");
+  delete newCookie.domain;
+  assert.equal(setting().before.state, "unknown");
+});
+
+test("a deletion cookie is not evidence of current protection; historical evidence uses capture time", () => {
+  const b = example("before");
+  const a = example("after");
+  const cookie = entry(a).response.cookies[0];
+  entry(a).startedDateTime = "2020-01-01T12:00:00Z";
+  const row = () => analyze(compare(b, a, {cookieName: "session"})).rows.find(r => r.id === "COOKIE-02");
+  cookie.expires = "2019-12-31T23:59:59Z";
+  assert.equal(row().status, "unknown");
+  cookie.expires = "2020-01-02T00:00:00Z";
+  assert.equal(row().status, "resolved");
+});

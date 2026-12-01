@@ -18,6 +18,21 @@ const TraceHar = (() => {
     }
   }
 
+  function namedHeaders(headers, name) {
+    if (!Array.isArray(headers)) return [];
+    return headers.filter(h => typeof h?.name === "string" && h.name.trim().toLowerCase() === name);
+  }
+
+  function mediaType(response) {
+    let value = response.content?.mimeType;
+    if (typeof value !== "string" || !value.trim()) {
+      const types = namedHeaders(response.headers, "content-type");
+      if (types.length !== 1 || typeof types[0].value !== "string") return "";
+      value = types[0].value;
+    }
+    return value.split(";", 1)[0].trim().toLowerCase();
+  }
+
   function pages(archive, label) {
     const entries = archive?.log?.entries;
     if (!Array.isArray(entries)) throw Error(label + " HAR에 네트워크 기록(log.entries)이 없습니다.");
@@ -25,12 +40,11 @@ const TraceHar = (() => {
     for (const entry of entries) {
       const response = entry?.response;
       if (entry?.request?.method !== "GET" || response?.status !== 200) continue;
-      if (entry._resourceType && String(entry._resourceType).toLowerCase() !== "document") continue;
-      const mime = String(response.content?.mimeType || "").split(";")[0].trim().toLowerCase();
-      if (!["text/html", "application/xhtml+xml"].includes(mime)) continue;
+      if (entry._resourceType && (typeof entry._resourceType !== "string" || entry._resourceType.toLowerCase() !== "document")) continue;
+      if (!["text/html", "application/xhtml+xml"].includes(mediaType(response))) continue;
       const url = pageKey(entry.request.url);
       // Repeated visits to a page use the last matching document in file order.
-      if (url) found.set(url, response);
+      if (url) found.set(url, entry);
     }
     if (!found.size) throw Error(label + " HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
     return found;
@@ -41,7 +55,7 @@ const TraceHar = (() => {
     if (!Array.isArray(headers) || !headers.length ||
         !headers.every(h => typeof h?.name === "string" && h.name.trim())) return result;
     for (const [name, allowed] of Object.entries(knownHeaders)) {
-      const matches = headers.filter(h => h.name.toLowerCase() === name);
+      const matches = namedHeaders(headers, name);
       if (!matches.length) {
         result[name] = null;
         continue;
@@ -54,17 +68,31 @@ const TraceHar = (() => {
     return result;
   }
 
-  function snapshot(response, cookieName) {
-    const result = { headers: headerEvidence(response.headers) };
-    if (cookieName && Array.isArray(response.cookies)) {
-      const matches = response.cookies.filter(cookie => cookie?.name === cookieName);
-      if (matches.length === 1) {
-        const flags = {};
-        for (const flag of ["httpOnly", "secure"]) {
-          if (typeof matches[0][flag] === "boolean") flags[flag] = matches[0][flag];
-        }
-        if (Object.keys(flags).length) result.sessionCookie = flags;
+  function selectedCookie(entry, name) {
+    const cookies = entry.response.cookies;
+    if (!name || !Array.isArray(cookies)) return null;
+    const matches = cookies.filter(cookie => cookie?.name === name);
+    if (matches.length !== 1) return null;
+    const cookie = matches[0];
+    if (typeof cookie.expires === "string" && typeof entry.startedDateTime === "string" &&
+        Date.parse(cookie.expires) <= Date.parse(entry.startedDateTime)) return null;
+    if ([cookie.domain, cookie.path].some(value => value != null && typeof value !== "string")) return null;
+    return cookie;
+  }
+
+  function sameCookieScope(first, second) {
+    const domain = cookie => (cookie.domain || "").toLowerCase().replace(/^\./, "");
+    return domain(first) === domain(second) && (first.path || "") === (second.path || "");
+  }
+
+  function snapshot(entry, cookie) {
+    const result = { headers: headerEvidence(entry.response.headers) };
+    if (cookie) {
+      const flags = {};
+      for (const flag of ["httpOnly", "secure"]) {
+        if (typeof cookie[flag] === "boolean") flags[flag] = cookie[flag];
       }
+      if (Object.keys(flags).length) result.sessionCookie = flags;
     }
     return result;
   }
@@ -82,10 +110,16 @@ const TraceHar = (() => {
       throw Error("공통 페이지가 " + common.length + "개입니다. 비교할 페이지 URL을 입력하세요.");
     }
     const host = new URL(key).host;
+    const oldEntry = before.get(key);
+    const newEntry = after.get(key);
+    const name = cookieName.trim();
+    const previousCookie = selectedCookie(oldEntry, name);
+    const currentCookie = selectedCookie(newEntry, name);
+    const changedScope = previousCookie && currentCookie && !sameCookieScope(previousCookie, currentCookie);
     return {
       service: host.length <= 80 ? host : "HAR 페이지 비교",
-      baseline: snapshot(before.get(key), cookieName.trim()),
-      current: snapshot(after.get(key), cookieName.trim())
+      baseline: snapshot(oldEntry, changedScope ? null : previousCookie),
+      current: snapshot(newEntry, currentCookie)
     };
   }
   return { compare };

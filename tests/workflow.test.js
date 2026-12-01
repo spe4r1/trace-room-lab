@@ -80,7 +80,7 @@ test("coverage answers distinguish a missing record from a confirmed pass across
     const result = answer("전부 통과한 거야?", report);
     const passed = report.rows.filter(row => row.after.state === "pass").length;
     assert.equal(result.title, `현재 점검 5개 중 ${passed}개 충족`);
-    assert.equal(result.note, `조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`);
+    assert.equal(result.note, `판정 가능 ${report.rows.length - report.unknown}개 · 조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`);
     assert.deepEqual(result.rows, report.rows.filter(row => row.after.state !== "pass"));
   }
 });
@@ -89,4 +89,44 @@ test("a priority query with zero confirmed issues mentions unmeasured checks", (
   const result = answer("무엇부터 고칠까?", analyze(samples.partial));
   assert.match(result.note, /조치 대상은 0개/);
   assert.match(result.note, /4개 항목은 판단 보류/);
+});
+
+test("explicit evidence IDs take precedence over fuzzy routing and preserve the requested order", () => {
+  const report = analyze(samples.release);
+  assert.equal(route("cookie-01 근거"), "COOKIE-01");
+  assert.deepEqual(answer("HDR-01과 cookie-02, HDR-01, HDR-99", report).rows.map(row => row.id), ["HDR-01", "COOKIE-02"]);
+  assert.match(answer("HDR-01과 HDR-99", report).note, /HDR-99/);
+  const absent = answer("COOKIE-99의 Secure 설정", report);
+  assert.deepEqual(absent.rows, []);
+  assert.match(absent.note, /COOKIE-99/);
+});
+
+test("input header names are case-insensitive but conflicting observations remain unknown", () => {
+  const baseline = {headers: {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin"}};
+  const current = {headers: {...baseline.headers, "referrer-policy": "unsafe-url"}};
+  const rows = analyze({service: "헤더", baseline, current}).rows;
+  assert.equal(rows.find(row => row.id === "HDR-01").status, "clear");
+  const policy = rows.find(row => row.id === "HDR-02");
+  assert.equal(policy.before.state, "pass");
+  assert.equal(policy.after.state, "unknown");
+  assert.match(policy.after.text, /여러 개/);
+});
+
+test("a small change crossing 20% is reported with its sign in both directions", () => {
+  function authRow(previous, current, attempts = 10000) {
+    return analyze({service: "집계", baseline: {auth15m: {attempts, failures: previous}},
+      current: {auth15m: {attempts, failures: current}}}).rows.find(row => row.id === "AUTH-01");
+  }
+  const rise = authRow(1999, 2000);
+  assert.equal(rise.status, "added");
+  assert.equal(rise.change, 0.01);
+  assert.match(rise.before.text, /19\.99%/);
+  assert.equal(rateChange(rise), "실패율이 0.01%p 상승했습니다.");
+  const fall = authRow(2000, 1999);
+  assert.equal(fall.status, "resolved");
+  assert.equal(rateChange(fall), "실패율이 0.01%p 하락했습니다.");
+  const tiny = authRow(199999, 200000, 1000000);
+  assert.match(tiny.before.text, /20% 미만/);
+  assert.match(rateChange(tiny), /0\.001%p 미만 상승/);
+  assert.equal(rateChange(authRow(1999, 1999)), "두 구간의 실패율이 같습니다.");
 });

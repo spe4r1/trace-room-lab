@@ -48,7 +48,12 @@ const TraceSearch = (() => {
     return weights;
   }
   const index = corpus.map(({ intent, terms }) => ({ intent, weights: vector(terms) }));
-  function route(question) {
+  function requestedIds(question) {
+    const text = question.slice(0, 240).normalize("NFKC").toUpperCase();
+    const ids = text.match(/(?<![A-Z0-9_-])(?:AUTH|COOKIE|HDR)-[0-9]+(?![A-Z0-9_-])/g) || [];
+    return [...new Set(ids)];
+  }
+  function similarIntent(question) {
     const query = vector(tokens(question.trim().slice(0, 240)));
     let best = { intent: null, score: 0 };
     for (const { intent, weights } of index) {
@@ -58,14 +63,29 @@ const TraceSearch = (() => {
     }
     return best.score >= 0.28 ? best.intent : null;
   }
+  function route(question) {
+    const ids = requestedIds(question);
+    if (!ids.length) return similarIntent(question);
+    return ids.length === 1 && Object.hasOwn(examples, ids[0]) ? ids[0] : null;
+  }
   function answer(question, report) {
-    const intent = route(question);
+    const ids = requestedIds(question);
+    if (ids.length) {
+      const evidence = new Map(report.rows.map(row => [row.id, row]));
+      const rows = ids.filter(id => evidence.has(id)).map(id => evidence.get(id));
+      const missing = ids.filter(id => !evidence.has(id));
+      return {
+        title: rows.length ? "지정한 점검 항목" : "지정한 점검 ID를 찾지 못했습니다.",
+        rows, note: missing.length ? `현재 기록에 없는 ID · ${missing.join(", ")}` : ""
+      };
+    }
+    const intent = similarIntent(question);
     if (intent === "coverage") {
       const rows = report.rows.filter(row => row.after.state !== "pass");
       const total = report.rows.length;
       return {
         title: `현재 점검 ${total}개 중 ${total - rows.length}개 충족`,
-        note: `조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`,
+        note: `판정 가능 ${total - report.unknown}개 · 조치 필요 ${report.currentIssues}개 · 판단 보류 ${report.unknown}개`,
         rows
       };
     }

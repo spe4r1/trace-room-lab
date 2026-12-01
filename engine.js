@@ -12,13 +12,15 @@ const TraceEngine = (() => {
   };
   const unknown = (text = "수집 기록 없음") => ({ state: "unknown", text });
   const observed = (ok, text) => ({ state: ok ? "pass" : "review", text });
-  const percent = fraction => Number((fraction * 100).toFixed(1));
+  const roundForDisplay = value => Number(value.toFixed(3));
   const policies = ["no-referrer", "same-origin", "strict-origin", "strict-origin-when-cross-origin"];
 
   function headerCheck(key, accepts) {
     return snapshot => {
-      const value = snapshot.headers?.[key];
-      if (value === undefined) return unknown();
+      const matches = Object.entries(snapshot.headers || {}).filter(([name]) => headerName(name) === key);
+      if (!matches.length) return unknown();
+      if (matches.length > 1) return unknown("같은 이름의 헤더가 여러 개 기록됨");
+      const value = matches[0][1];
       if (value === null) return observed(false, "헤더 미설정");
       return observed(accepts(value.trim().toLowerCase()), value || "빈 헤더 값");
     };
@@ -26,17 +28,23 @@ const TraceEngine = (() => {
   function cookieFlag(key, label) {
     return snapshot => {
       const value = snapshot.sessionCookie?.[key];
-      return value == null ? unknown() : observed(value, label + (value ? " 설정됨" : " 미설정"));
+      return value == null ? unknown("비교할 쿠키 속성 기록 없음") : observed(value, label + (value ? " 설정됨" : " 미설정"));
     };
   }
   function authRate(snapshot) {
     const window = snapshot.auth15m;
     if (!window) return unknown();
     if (!window.attempts) return unknown("15분간 로그인 시도 0건");
-    const rate = window.failures / window.attempts;
+    const { failures, attempts } = window;
+    const rate = failures / attempts;
+    const rounded = roundForDisplay(rate * 100);
+    let display = rounded + "%";
+    if (rounded === 20 && failures * 5 !== attempts) display = failures * 5 < attempts ? "20% 미만" : "20% 초과";
+    if (rounded === 0 && failures > 0) display = "0.001% 미만";
+    if (rounded === 100 && failures < attempts) display = "100% 미만";
     return {
-      ...observed(!(window.failures >= 5 && rate >= 0.2),
-        `15분간 ${window.attempts}회 중 ${window.failures}회 실패 (${percent(rate)}%)`),
+      ...observed(!(failures >= 5 && failures * 5 >= attempts),
+        `15분간 ${attempts}회 중 ${failures}회 실패 (${display})`),
       rate
     };
   }
@@ -63,14 +71,15 @@ const TraceEngine = (() => {
         action: "서비스의 외부 링크 정책을 확인한 뒤 strict-origin-when-cross-origin 등 프로젝트에서 허용하는 값을 명시하세요." }
     ]
   };
-  function objectKeys(value, allow, path) {
+  const headerName = name => name.trim().toLowerCase();
+  function objectKeys(value, allow, path, normalize = key => key) {
     if (!value || typeof value !== "object" || Array.isArray(value)) throw Error(path + "에 객체가 필요합니다.");
-    if (Object.keys(value).some(k => !allow.includes(k))) throw Error(path + "에 지원하지 않는 필드가 있습니다. 예시 파일의 필드를 사용하세요.");
+    if (Object.keys(value).some(k => !allow.includes(normalize(k)))) throw Error(path + "에 지원하지 않는 필드가 있습니다. 예시 파일의 필드를 사용하세요.");
   }
   function validateSnapshot(snapshot, path) {
     objectKeys(snapshot, ["headers", "sessionCookie", "auth15m"], path);
     if ("headers" in snapshot) {
-      objectKeys(snapshot.headers, ["x-content-type-options", "referrer-policy"], path + ".headers");
+      objectKeys(snapshot.headers, ["x-content-type-options", "referrer-policy"], path + ".headers", headerName);
       for (const value of Object.values(snapshot.headers)) {
         if (value !== null && (typeof value !== "string" || value.length > 160 || /[\x00-\x1F\x7F]/.test(value))) {
           throw Error("헤더 값은 160자 이하의 한 줄 문자열 또는 null이어야 합니다.");
@@ -105,13 +114,20 @@ const TraceEngine = (() => {
     return before === "review" ? "ongoing" : "added";
   }
   const priority = ["added", "ongoing", "unverified", "unknown", "resolved", "clear"];
+  function percentagePointDifference(before, after) {
+    // Subtract the fractions before converting to Number so close rates retain their sign.
+    const oldTotal = BigInt(before.attempts);
+    const newTotal = BigInt(after.attempts);
+    const difference = BigInt(after.failures) * oldTotal - BigInt(before.failures) * newTotal;
+    return Number(difference * 100n) / Number(oldTotal * newTotal);
+  }
   function review(agent, baseline, current) {
     return checks[agent].map(rule => {
       const before = rule.inspect(baseline);
       const after = rule.inspect(current);
       const status = transition(before.state, after.state);
       const change = before.rate !== undefined && after.rate !== undefined
-        ? Math.round((after.rate - before.rate) * 1000) / 10 : null;
+        ? percentagePointDifference(baseline.auth15m, current.auth15m) : null;
       return { id: rule.id, title: rule.title, agent, purpose: rule.purpose, action: rule.action,
         before, after, status, change, source: sources[agent] };
     });
@@ -132,7 +148,9 @@ const TraceEngine = (() => {
   function rateChange(row) {
     if (row.change === null) return "";
     if (row.change === 0) return "두 구간의 실패율이 같습니다.";
-    return `실패율이 ${Math.abs(row.change)}%p ${row.change > 0 ? "상승" : "하락"}했습니다.`;
+    const magnitude = roundForDisplay(Math.abs(row.change));
+    const size = magnitude ? magnitude + "%p" : "0.001%p 미만";
+    return `실패율이 ${size} ${row.change > 0 ? "상승" : "하락"}했습니다.`;
   }
   return { agents, statuses, analyze, rateChange };
 })();
