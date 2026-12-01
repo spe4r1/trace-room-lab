@@ -1,0 +1,76 @@
+/* Nearest-example intent retrieval with character n-gram TF-IDF and cosine similarity. */
+const TraceSearch = (() => {
+  const examples = {
+    "AUTH-01": ["로그인 실패가 늘었어", "인증 실패율을 알려줘", "로그인 오류가 증가했나", "로그인 시도와 실패 횟수", "로그인 통계", "인증 로그 이상", "로그인 실패가 줄었어", "login failure rate"],
+    "COOKIE-01": ["HttpOnly 설정을 확인해 줘", "스크립트가 세션 쿠키를 읽을 수 있어", "자바스크립트 쿠키 접근 제한", "httponly cookie"],
+    "COOKIE-02": ["Secure 쿠키가 설정됐어", "HTTPS에서만 전송되는 쿠키", "쿠키의 보안 전송 속성", "secure cookie"],
+    "HDR-01": ["MIME 타입 추측 차단", "콘텐츠 형식 추측을 막았어", "nosniff 응답 값", "X-Content-Type-Options"],
+    "HDR-02": ["리퍼러 정책은 어때", "리퍼러 전송 범위", "이전 페이지 주소 전달", "referrer-policy"],
+    cookie: ["세션 쿠키 상태", "쿠키 점검 결과", "쿠키 설정을 보여줘", "세션 속성 전체"],
+    header: ["응답 헤더 상태", "헤더 점검 결과", "웹 응답 설정", "헤더 설정 전체"],
+    fixed: ["배포 후 개선된 항목", "어떤 문제가 해결됐어", "수정한 부분을 보여줘", "무엇이 좋아졌어"],
+    priority: ["무엇부터 고칠까", "조치 우선순위", "남은 문제는 뭐야", "어디부터 확인할까", "지금 확인할 문제"],
+    missing: ["어떤 기록이 부족해", "판단 보류 이유", "빠진 증거를 보여줘", "미수집 항목", "수집되지 않은 기록"]
+  };
+  const stopWords = new Set(["알려줘", "보여줘", "어떤", "있어", "확인해", "어때", "줘"]);
+  function tokens(text) {
+    const words = text.normalize("NFKC").toLowerCase().match(/[a-z0-9가-힣]+/gu) || [];
+    const counts = new Map();
+    for (const word of words) {
+      if (stopWords.has(word)) continue;
+      const padded = "^" + word + "$";
+      for (const size of [2, 3]) {
+        for (let i = 0; i <= padded.length - size; i++) {
+          const gram = padded.slice(i, i + size);
+          counts.set(gram, (counts.get(gram) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }
+  const corpus = Object.entries(examples).flatMap(([intent, phrases]) =>
+    phrases.map(phrase => ({ intent, terms: tokens(phrase) })));
+  const docFrequency = new Map();
+  for (const { terms } of corpus) {
+    for (const term of terms.keys()) docFrequency.set(term, (docFrequency.get(term) || 0) + 1);
+  }
+  function vector(terms) {
+    const weights = new Map();
+    let squared = 0;
+    for (const [term, count] of terms) {
+      const weight = (1 + Math.log(count)) * (1 + Math.log((1 + corpus.length) / (1 + (docFrequency.get(term) || 0))));
+      weights.set(term, weight);
+      squared += weight * weight;
+    }
+    const length = Math.sqrt(squared) || 1;
+    for (const [term, weight] of weights) weights.set(term, weight / length);
+    return weights;
+  }
+  const index = corpus.map(({ intent, terms }) => ({ intent, weights: vector(terms) }));
+  function route(question) {
+    const query = vector(tokens(question.trim().slice(0, 240)));
+    let best = { intent: null, score: 0 };
+    for (const { intent, weights } of index) {
+      let score = 0;
+      for (const [term, weight] of query) score += weight * (weights.get(term) || 0);
+      if (score > best.score) best = { intent, score };
+    }
+    return best.score >= 0.28 ? best.intent : null;
+  }
+  function answer(question, report) {
+    const intent = route(question);
+    const configs = {
+      fixed: ["개선된 항목", row => row.status === "resolved"],
+      priority: ["먼저 확인할 항목", row => row.after.state === "review"],
+      missing: ["추가 기록이 필요한 항목", row => row.status === "unknown" || row.before.state === "unknown"],
+      header: ["응답 헤더 점검 결과", row => row.agent === "header"],
+      cookie: ["세션 쿠키 점검 결과", row => row.agent === "cookie"]
+    };
+    if (!intent) return { title: "관련 근거를 찾지 못했습니다.", rows: [], note: "로그인 실패율, 쿠키 속성, 응답 헤더, 조치 순서 중 하나를 질문해 보세요." };
+    const [title, select] = configs[intent] || ["질문과 연결된 점검 결과", row => row.id === intent];
+    const rows = report.rows.filter(select);
+    return { title, rows, note: rows.length ? "" : "이번 두 기록에서 이 조건에 해당하는 항목은 0건입니다." };
+  }
+  return { route, answer };
+})();
+if (typeof module !== "undefined") module.exports = TraceSearch;

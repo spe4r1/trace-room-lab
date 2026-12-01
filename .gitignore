@@ -1,0 +1,7 @@
+.env
+.env.*
+node_modules/
+coverage/
+.DS_Store
+Thumbs.db
+*.local.json
