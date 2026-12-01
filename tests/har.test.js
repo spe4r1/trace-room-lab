@@ -81,6 +81,23 @@ test("multiple common pages require selection, and fragments do not identify sep
   assert.throws(() => compare(data, data, {page: "https://other.example/"}), /일치하지 않습니다/);
 });
 
+test("repeated visits count as one common page and both modes select the last eligible response", () => {
+  const before = example("before");
+  const after = example("after");
+  const latest = structuredClone(entry(after));
+  latest.request.url += "#last-visit";
+  latest.response.headers = [{name: "Content-Type", value: "text/html"}];
+  after.log.entries.push(latest, {...latest, response: {...latest.response, status: 304}});
+  const automatic = compare(before, after);
+  assert.equal(automatic.current.headers["x-content-type-options"], null);
+  const extra = structuredClone(entry(after));
+  extra.request.url += "?second";
+  before.log.entries.push(extra);
+  after.log.entries.push(extra, extra);
+  assert.throws(() => compare(before, after), /공통 페이지가 2개/);
+  assert.deepEqual(compare(before, after, {page: latest.request.url}), automatic);
+});
+
 test("exports contain only the selected host, the allowlisted header evidence, and explicit cookie flags", () => {
   const data = example("after");
   const e = entry(data);

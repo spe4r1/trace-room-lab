@@ -33,21 +33,53 @@ const TraceHar = (() => {
     return value.split(";", 1)[0].trim().toLowerCase();
   }
 
-  function pages(archive, label) {
+  function entriesOf(archive, label) {
     const entries = archive?.log?.entries;
     if (!Array.isArray(entries)) throw Error(label + " HAR에 네트워크 기록(log.entries)이 없습니다.");
-    const found = new Map();
-    for (const entry of entries) {
-      const response = entry?.response;
-      if (entry?.request?.method !== "GET" || response?.status !== 200) continue;
-      if (entry._resourceType && (typeof entry._resourceType !== "string" || entry._resourceType.toLowerCase() !== "document")) continue;
-      if (!["text/html", "application/xhtml+xml"].includes(mediaType(response))) continue;
-      const url = pageKey(entry.request.url);
-      // Repeated visits to a page use the last matching document in file order.
-      if (url) found.set(url, entry);
+    return entries;
+  }
+
+  function documentKey(entry, knownPages) {
+    const response = entry?.response;
+    if (entry?.request?.method !== "GET" || response?.status !== 200) return null;
+    if (entry._resourceType && (typeof entry._resourceType !== "string" || entry._resourceType.toLowerCase() !== "document")) return null;
+    if (!["text/html", "application/xhtml+xml"].includes(mediaType(response))) return null;
+    const url = entry.request.url;
+    return knownPages.has(url) ? url : pageKey(url);
+  }
+
+  function matchPage(baseline, current, page) {
+    const oldPages = new Map();
+    for (const entry of entriesOf(baseline, "이전")) {
+      const key = documentKey(entry, oldPages);
+      if (key) oldPages.set(key, entry);
     }
-    if (!found.size) throw Error(label + " HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
-    return found;
+    if (!oldPages.size) throw Error("이전 HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
+
+    const entries = entriesOf(current, "현재");
+    const target = page && pageKey(page);
+    let hasDocument = false;
+    let commonCount = 0;
+    let firstMatch;
+    // The first match in reverse order is the last recorded visit to this page.
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const newEntry = entries[i];
+      const key = documentKey(newEntry, oldPages);
+      if (!key) continue;
+      hasDocument = true;
+      const oldEntry = oldPages.get(key);
+      if (!oldEntry) continue;
+      if (key === target) return { key, oldEntry, newEntry };
+      oldPages.delete(key);
+      commonCount++;
+      if (commonCount === 1) firstMatch = { key, oldEntry, newEntry };
+      if (!oldPages.size) break;
+    }
+    if (!hasDocument) throw Error("현재 HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
+    if (!commonCount) throw Error("두 HAR에 같은 URL의 HTML 문서가 없습니다. 같은 페이지의 기록을 선택하세요.");
+    if (page) throw Error("입력한 페이지 URL이 두 기록에서 일치하지 않습니다. 쿼리 문자열도 확인하세요.");
+    if (commonCount > 1) throw Error("공통 페이지가 " + commonCount + "개입니다. 비교할 페이지 URL을 입력하세요.");
+    return firstMatch;
   }
 
   function headerEvidence(headers) {
@@ -98,20 +130,8 @@ const TraceHar = (() => {
   }
 
   function compare(baseline, current, { page = "", cookieName = "" } = {}) {
-    const before = pages(baseline, "이전");
-    const after = pages(current, "현재");
-    const common = [...before.keys()].filter(key => after.has(key));
-    if (!common.length) throw Error("두 HAR에 같은 URL의 HTML 문서가 없습니다. 같은 페이지의 기록을 선택하세요.");
-    let key = common[0];
-    if (page.trim()) {
-      key = pageKey(page.trim());
-      if (!before.has(key) || !after.has(key)) throw Error("입력한 페이지 URL이 두 기록에서 일치하지 않습니다. 쿼리 문자열도 확인하세요.");
-    } else if (common.length > 1) {
-      throw Error("공통 페이지가 " + common.length + "개입니다. 비교할 페이지 URL을 입력하세요.");
-    }
+    const { key, oldEntry, newEntry } = matchPage(baseline, current, page.trim());
     const host = new URL(key).host;
-    const oldEntry = before.get(key);
-    const newEntry = after.get(key);
     const name = cookieName.trim();
     const previousCookie = selectedCookie(oldEntry, name);
     const currentCookie = selectedCookie(newEntry, name);
