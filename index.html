@@ -23,6 +23,12 @@
       <div class="actions"><button type="button" id="open-har">HAR 비교</button><label class="button file-label">JSON 불러오기<input id="upload" type="file" accept=".json,application/json"></label><button id="export" class="primary" type="button">보고서 저장</button></div>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
+    <section id="har-pages" class="panel" aria-labelledby="har-pages-title" hidden>
+      <h2 id="har-pages-title">HAR 페이지 비교</h2>
+      <p id="har-scope"></p>
+      <label for="har-detail">상세 점검 페이지</label>
+      <select id="har-detail"></select>
+    </section>
     <section class="summary" aria-labelledby="service">
       <div class="sample">
         <div class="sample-top"><span class="sample-tag" id="origin">시연 데이터</span><span class="sample-note" id="coverage"></span></div>
@@ -51,17 +57,17 @@
         <section class="panel agents" aria-labelledby="team"><div class="panel-heading"><h2 id="team">검토 에이전트</h2></div><div id="roster"></div></section>
       </aside>
     </div>
-    <footer><span>TraceRoom · 로컬 기록 분석</span><div><button type="button" id="har-download" hidden>추출한 점검 JSON 저장</button><button type="button" id="example-download">예시 JSON 저장</button></div></footer>
+    <footer><span>TraceRoom · 로컬 기록 분석</span><div><button type="button" id="har-download" hidden>선택한 페이지 점검 JSON 저장</button><button type="button" id="example-download">예시 JSON 저장</button></div></footer>
   </main>
   <dialog id="har-dialog" aria-labelledby="har-title">
     <h2 id="har-title">배포 전후 HAR 비교</h2>
-    <p>브라우저의 네트워크 기록에서 같은 페이지의 응답을 비교합니다. 파일은 이 기기에서 처리합니다.</p>
+    <p>두 기록에 공통으로 담긴 HTML 페이지를 모두 비교합니다. 파일은 이 기기에서 처리합니다.</p>
     <form id="har-form">
       <div class="har-files">
         <label>이전 배포 HAR<input type="file" id="har-before" accept=".har,.json" required></label>
         <label>현재 배포 HAR<input type="file" id="har-after" accept=".har,.json" required></label>
       </div>
-      <label>페이지 URL <small>공통 페이지가 여러 개일 때</small>
+      <label>먼저 볼 페이지 URL <small>선택 사항 · 비워 두면 신규 문제가 많은 페이지부터 표시</small>
         <input type="url" id="har-page" placeholder="https://portal.example/club" autocomplete="off">
       </label>
       <label>세션 쿠키 이름 <small>선택 사항</small>

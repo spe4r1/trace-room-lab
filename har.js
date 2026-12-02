@@ -48,7 +48,7 @@ const TraceHar = (() => {
     return knownPages.has(url) ? url : pageKey(url);
   }
 
-  function matchPage(baseline, current, page) {
+  function matchDocuments(baseline, current) {
     const oldPages = new Map();
     for (const entry of entriesOf(baseline, "이전")) {
       const key = documentKey(entry, oldPages);
@@ -56,30 +56,17 @@ const TraceHar = (() => {
     }
     if (!oldPages.size) throw Error("이전 HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
 
-    const entries = entriesOf(current, "현재");
-    const target = page && pageKey(page);
-    let hasDocument = false;
-    let commonCount = 0;
-    let firstMatch;
-    // The first match in reverse order is the last recorded visit to this page.
-    for (let i = entries.length - 1; i >= 0; i--) {
-      const newEntry = entries[i];
-      const key = documentKey(newEntry, oldPages);
+    const matches = new Map();
+    const currentOnly = new Set();
+    for (const entry of entriesOf(current, "현재")) {
+      const key = documentKey(entry, oldPages);
       if (!key) continue;
-      hasDocument = true;
-      const oldEntry = oldPages.get(key);
-      if (!oldEntry) continue;
-      if (key === target) return { key, oldEntry, newEntry };
-      oldPages.delete(key);
-      commonCount++;
-      if (commonCount === 1) firstMatch = { key, oldEntry, newEntry };
-      if (!oldPages.size) break;
+      if (oldPages.has(key)) matches.set(key, entry);
+      else currentOnly.add(key);
     }
-    if (!hasDocument) throw Error("현재 HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
-    if (!commonCount) throw Error("두 HAR에 같은 URL의 HTML 문서가 없습니다. 같은 페이지의 기록을 선택하세요.");
-    if (page) throw Error("입력한 페이지 URL이 두 기록에서 일치하지 않습니다. 쿼리 문자열도 확인하세요.");
-    if (commonCount > 1) throw Error("공통 페이지가 " + commonCount + "개입니다. 비교할 페이지 URL을 입력하세요.");
-    return firstMatch;
+    if (!matches.size && !currentOnly.size) throw Error("현재 HAR에서 상태 200인 GET HTML 문서를 찾지 못했습니다.");
+    if (!matches.size) throw Error(`두 HAR에 같은 URL의 HTML 문서가 없습니다. 이전에만 ${oldPages.size}개 · 현재에만 ${currentOnly.size}개입니다.`);
+    return { oldPages, matches, currentOnly: currentOnly.size };
   }
 
   function headerEvidence(headers) {
@@ -129,10 +116,7 @@ const TraceHar = (() => {
     return result;
   }
 
-  function compare(baseline, current, { page = "", cookieName = "" } = {}) {
-    const { key, oldEntry, newEntry } = matchPage(baseline, current, page.trim());
-    const host = new URL(key).host;
-    const name = cookieName.trim();
+  function observations(host, oldEntry, newEntry, name) {
     const previousCookie = selectedCookie(oldEntry, name);
     const currentCookie = selectedCookie(newEntry, name);
     const changedScope = previousCookie && currentCookie && !sameCookieScope(previousCookie, currentCookie);
@@ -142,6 +126,37 @@ const TraceHar = (() => {
       current: snapshot(newEntry, currentCookie)
     };
   }
-  return { compare };
+  function requestedKey(page, matches) {
+    if (!page.trim()) return null;
+    const target = pageKey(page.trim());
+    if (!matches.has(target)) throw Error("입력한 페이지 URL이 두 기록에서 일치하지 않습니다. 쿼리 문자열도 확인하세요.");
+    return target;
+  }
+
+  function compare(baseline, current, { page = "", cookieName = "" } = {}) {
+    const { oldPages, matches } = matchDocuments(baseline, current);
+    const target = requestedKey(page, matches);
+    if (!target && matches.size > 1) throw Error("공통 페이지가 " + matches.size + "개입니다. 비교할 페이지 URL을 입력하세요.");
+    const key = target || matches.keys().next().value;
+    return observations(new URL(key).host, oldPages.get(key), matches.get(key), cookieName.trim());
+  }
+
+  function comparePages(baseline, current, { page = "", cookieName = "" } = {}) {
+    const { oldPages, matches, currentOnly } = matchDocuments(baseline, current);
+    const target = requestedKey(page, matches);
+    const name = cookieName.trim();
+    const pages = [];
+    let selectedIndex = null;
+    for (const [key, entry] of matches) {
+      const url = new URL(key);
+      if (key === target) selectedIndex = pages.length;
+      pages.push({
+        label: url.origin + url.pathname,
+        input: observations(url.host, oldPages.get(key), entry, name)
+      });
+    }
+    return { pages, selectedIndex, previousOnly: oldPages.size - pages.length, currentOnly };
+  }
+  return { compare, comparePages };
 })();
 if (typeof module !== "undefined") module.exports = TraceHar;

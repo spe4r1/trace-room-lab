@@ -15,24 +15,31 @@
 
 ### 브라우저에서 저장한 HAR 두 개 비교하기
 
-1. 자신의 서비스에서 Chrome 개발자 도구의 **Network** 탭을 열고 같은 페이지를 배포 전후에 각각 로드한다. 매번 **Export HAR (sanitized)**로 저장한다. [Chrome의 HAR 내보내기 안내](https://developer.chrome.com/docs/devtools/network/reference/#save-as-har)
-2. TraceRoom의 **HAR 비교**에서 이전·현재 파일을 고른다. 두 파일에 공통 HTML 페이지가 하나면 자동으로 선택한다. 여러 개면 쿼리까지 포함한 페이지 URL을 입력한다. 파일당 최대 20 MiB다.
-3. 응답에 기록된 대표 세션 쿠키가 있다면 그 이름을 입력하고 **두 기록 비교**를 누른다. 값이 보존된 두 보안 헤더와 해당 쿠키의 명시적 속성을 점검한다. **추출한 점검 JSON 저장**으로 결과의 입력값을 받아 Codex 스킬에서도 같은 판정을 확인할 수 있다.
+1. 자신의 서비스에서 Chrome 개발자 도구의 **Network** 탭을 열고 **Preserve log**를 켠다. 점검할 페이지들을 배포 전후에 각각 방문하고 두 기록을 **Export HAR (sanitized)**로 저장한다. [Chrome의 HAR 내보내기 안내](https://developer.chrome.com/docs/devtools/network/reference/#save-as-har)
+2. TraceRoom의 **HAR 비교**에서 이전·현재 파일을 고른다. 파일당 최대 20 MiB다. 응답에 기록된 대표 세션 쿠키를 점검하려면 그 이름을 입력한다.
+3. **두 기록 비교**를 누르면 공통 HTML 페이지를 모두 점검한다. 신규 문제가 가장 많은 페이지를 먼저 열고, 동률이면 현재 조치가 필요한 항목이 더 많은 페이지를 연다. 특정 페이지부터 보려면 비교 전에 쿼리까지 포함한 URL을 입력한다. 비교 후에도 **상세 점검 페이지**에서 전환할 수 있다.
 
-수업에서는 [이전 HAR](examples/har/before.har)와 [현재 HAR](examples/har/after.har)를 선택하고 쿠키 이름에 `session`을 넣는다. 두 파일은 직접 만든 가상 기록이다. 두 헤더와 Secure 속성이 개선돼 **개선 3건**, HttpOnly가 계속 빠져 **현재 조치 필요 1건**, 로그인 집계는 없어 **판단 보류 1건**이 나온다. [파일을 선택한 실행 화면](docs/har-import.png)
+수업에서는 [이전 HAR](examples/har/before.har)와 [현재 HAR](examples/har/after.har)를 고르고 쿠키 이름에 `session`을 입력한다. 직접 만든 가상 기록의 공통 페이지는 두 개다.
+
+| 페이지 | 확인할 결과 |
+| --- | --- |
+| `/login` | 먼저 열리는 페이지다. 이전에 있던 `X-Content-Type-Options: nosniff`가 사라져 **신규 1건**이다. |
+| `/club` | 두 헤더와 Secure 속성이 **개선 3건**이다. HttpOnly가 계속 빠져 **현재 조치 필요 1건**이다. |
+
+상단에는 공통 페이지 수와 한쪽에만 기록된 페이지 수가 나온다. 한쪽에만 기록된 URL은 전후 판정에서 제외한다. 선택한 페이지의 집계·질문·JSON을 확인할 수 있고, **보고서 저장**은 공통 페이지 전체의 결과를 담는다. [시연 실행 화면](docs/har-import.png)
 
 HAR 비교는 같은 URL의 상태 200인 GET HTML 응답을 사용한다. 파일에 MIME 유형이 비어 있으면 응답의 단일 `Content-Type` 헤더에서 문서 유형을 확인한다. 같은 문서가 반복되면 각 파일에서 마지막으로 기록된 일치 응답을 선택한다. 헤더 목록이 비었거나 대상 값이 비어 있거나 중복되면 해당 근거는 미수집으로 처리한다.
 
 쿠키는 이름과 기록된 도메인·경로가 대응할 때 전후 속성을 비교한다. 범위가 달라지면 현재 속성만 판정한다. 두 파일 모두 범위 정보를 생략하면 같은 페이지의 단일 동명 쿠키를 기준으로 삼는다. 캡처 시각에 이미 만료된 쿠키는 활성 세션의 근거에서 제외한다. 민감 정보가 제거된 HAR에서는 쿠키 속성도 빠질 수 있다. 한 브라우저의 요청 기록에서 서비스 전체의 15분 로그인 실패율을 추정할 수 없어 이 항목은 보류한다.
 
-추출한 JSON에는 호스트명, 허용한 헤더의 판정용 값, 쿠키 속성의 참·거짓만 담는다. URL 경로와 쿼리, 쿠키 이름과 값, 요청·응답 본문은 제외한다. 원본 HAR는 브라우저 메모리에서 처리한다.
+페이지를 짝지을 때는 출처(프로토콜·호스트·포트), 경로, 쿼리가 모두 같은 URL을 사용하며 `#` 뒤의 프래그먼트는 무시한다. 화면 목록에는 번호·출처·경로를 표시한다. 쿼리만 다른 페이지는 별도 번호로 표시하며, 번호는 현재 HAR에서 해당 페이지가 처음 등장한 순서다. 전체 텍스트 보고서에서도 이 번호로 페이지를 구별한다. 저장 파일에는 페이지의 경로와 쿼리, 쿠키 이름과 값, 요청·응답 본문을 넣지 않는다. 선택한 페이지의 점검 JSON은 호스트명, 허용한 헤더의 판정용 값과 쿠키 플래그를 담으며 Codex 스킬로 다시 열 수 있다.
 
 ## 시스템 처리 흐름
 
 ```mermaid
 flowchart TD
     A["배포 전후 JSON 또는 내장 예시"] --> B{"형식과 집계값이 유효한가?"}
-    H1["저장한 HAR 두 개"] --> H2["같은 HTML 응답에서 헤더와 쿠키 속성 추출"]
+    H1["저장한 HAR 두 개"] --> H2["공통 URL마다 전후 HTML 응답의 헤더와 쿠키 속성 추출"]
     H2 --> B
     B -->|오류| X["오류 표시 · 기존 결과 유지"]
     B -->|통과| C["워크플로가 점검 역할에 기록 전달"]
@@ -151,5 +158,6 @@ PentestGPT에서 확인한 두 파일은 프로젝트 유지보수용이며 원�
 
 - PentestGPT의 역할 분리와 작업 상태 관리 아이디어를 입력 검토, 상태 비교, 결과 설명 단계에 응용했다. [PentestGPT](https://github.com/GreyDGL/PentestGPT)
 - PentAGI의 전문 역할 분담을 참고해 응답 헤더·세션 쿠키·인증 로그 담당을 구성했다. 이 프로젝트의 규칙, 검색기, 화면은 별도로 구현했다. [PentAGI](https://github.com/vxcontrol/pentagi)
+- Calzavara 등의 연구는 같은 사이트에서도 페이지별 보안 정책이 달라질 수 있음을 보였다. 이를 참고해 HAR에 공통으로 기록된 각 페이지의 배포 전후 설정을 따로 비교한다. [Reining in the Web’s Inconsistencies with Site Policy, NDSS 2021](https://www.ndss-symposium.org/ndss-paper/reining-in-the-webs-inconsistencies-with-site-policy/)
 - 보안 설정과 로그 해석의 근거로 OWASP 자료를 참고했다. [HTTP Headers](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html) · [Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) · [Logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html)
 - 과제 주제 구체화, 소스와 합성 예시 작성, 테스트 및 문서화에 OpenAI Codex를 사용했다. 실행 중 질의 처리는 저장소의 JavaScript 검색기가 담당한다. [OpenAI Codex](https://openai.com/codex/)

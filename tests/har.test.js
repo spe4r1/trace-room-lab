@@ -2,15 +2,86 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { compare } = require("../har");
+const { compare, comparePages } = require("../har");
 const { analyze } = require("../engine");
 
-function example(name) {
+function demoCapture(name) {
   return JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/har", name + ".har"), "utf8"));
+}
+function example(name) {
+  const capture = demoCapture(name);
+  capture.log.entries = capture.log.entries.filter(e => e.request.url === "https://portal.example/club");
+  return capture;
 }
 function entry(archive) {
   return archive.log.entries[0];
 }
+
+test("the full demo finds a regression on /login while /club improves", () => {
+  const before = demoCapture("before"), after = demoCapture("after");
+  const result = comparePages(before, after, {cookieName: "session"});
+  assert.deepEqual([result.previousOnly, result.currentOnly, result.selectedIndex], [0, 0, null]);
+  assert.deepEqual(result.pages.map(p => p.label), ["https://portal.example/club", "https://portal.example/login"]);
+  for (const page of result.pages) {
+    assert.deepEqual(page.input, compare(before, after, {page: page.label, cookieName: "session"}));
+  }
+  const [club, login] = result.pages.map(page => analyze(page.input));
+  assert.deepEqual([club.resolved, club.added, login.added], [3, 0, 1]);
+  assert.deepEqual(login.rows.filter(r => r.status === "added").map(r => r.id), ["HDR-01"]);
+});
+
+test("coverage counts distinct eligible URLs, including origin and query, without exporting either path or query", () => {
+  const before = example("after"), after = example("after");
+  function visit(capture, url, status = 200) {
+    const e = structuredClone(entry(capture));
+    e.request.url = url;
+    e.response.status = status;
+    capture.log.entries.push(e);
+    return e;
+  }
+  const url = "https://portal.example/private-path?ticket=secret-value";
+  visit(before, url);
+  visit(after, url);
+  const last = visit(after, url + "#latest");
+  last.response.headers = [{name: "Content-Type", value: "text/html"}];
+  visit(after, url, 304);
+  for (const unmatched of ["https://other.example/club", "https://portal.example/club?q=1"]) {
+    visit(before, unmatched);
+    visit(before, unmatched + "#again");
+  }
+  visit(after, "http://portal.example/club");
+  visit(after, "http://portal.example/club");
+  visit(before, "https://portal.example/error", 500);
+  const batch = comparePages(before, after, {page: url + "#top"});
+  assert.deepEqual([batch.pages.length, batch.previousOnly, batch.currentOnly, batch.selectedIndex], [2, 2, 1, 1]);
+  const selected = batch.pages[batch.selectedIndex];
+  assert.equal(selected.input.current.headers["x-content-type-options"], null);
+  assert.doesNotMatch(JSON.stringify(batch), /secret-value/);
+  assert.doesNotMatch(JSON.stringify(selected.input), /private-path/);
+  assert.throws(() => comparePages(before, after, {page: "https://other.example/club"}), /일치하지 않습니다/);
+});
+
+test("disjoint captures report coverage and do not classify an unobserved page as resolved", () => {
+  const before = example("before"), after = example("after");
+  entry(after).request.url += "?new";
+  assert.throws(() => comparePages(before, after), /이전에만 1개 · 현재에만 1개/);
+});
+
+test("query variants keep their own evidence when visits arrive in a different order", () => {
+  const before = example("after");
+  const second = structuredClone(entry(before));
+  second.request.url += "?section=public";
+  second.response.headers = [{name: "Content-Type", value: "text/html"}];
+  before.log.entries.push(second);
+  const after = structuredClone(before);
+  after.log.entries.reverse();
+  const result = comparePages(before, after, {page: second.request.url});
+  assert.equal(result.selectedIndex, 0);
+  assert.deepEqual(result.pages.map(p => {
+    const report = analyze(p.input);
+    return [report.currentIssues, report.added, report.resolved];
+  }), [[2, 0, 0], [0, 0, 0]]);
+});
 
 test("the HAR pair yields three resolved settings, one persistent cookie issue and an unmeasured login rate", () => {
   const observations = compare(example("before"), example("after"), {cookieName: "session"});
