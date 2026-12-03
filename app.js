@@ -28,6 +28,7 @@ function actionLabel(row) {
 }
 function evidenceRow(row) {
   const details = el("details", "finding");
+  details.dataset.status = row.status;
   const summary = el("summary", "finding-heading");
   const identity = el("div", "identity");
   identity.append(el("span", "code", row.id), el("span", "finding-title", row.title));
@@ -87,6 +88,14 @@ function show(next, name) {
   byId("service").textContent = next.service;
   byId("origin").textContent = name;
   const evaluated = next.rows.length - next.unknown;
+  const total = next.rows.length;
+  byId("check-total").textContent = total;
+  byId("review-total").textContent = next.currentIssues;
+  byId("pass-total").textContent = evaluated - next.currentIssues;
+  byId("unknown-total").textContent = next.unknown;
+  const ring = byId("state-ring");
+  ring.style.setProperty("--review-end", (100 * next.currentIssues / total) + "%");
+  ring.style.setProperty("--pass-end", (100 * evaluated / total) + "%");
   byId("coverage").textContent = `현재 ${evaluated}/${next.rows.length}개 판정` + (next.unknown ? ` · ${next.unknown}개 보류` : "");
   byId("har-download").hidden = name !== "HAR 기록";
   byId("har-pages").hidden = name !== "HAR 기록";

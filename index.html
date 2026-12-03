@@ -13,31 +13,53 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="mast"><div class="wrap mast-inner">
-    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>TraceRoom</div>
-    <span class="mast-label">배포 보안 리뷰</span>
-  </div></header>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>TraceRoom</div>
+      <span class="mast-label">배포 보안 리뷰</span>
+      <span class="local-mode"><i aria-hidden="true"></i>로컬 분석</span>
+    </div>
+  </header>
   <main class="wrap">
     <div class="heading">
       <div><h1>배포 전후 점검</h1><p>두 배포 기록을 비교하고, 달라진 설정과 인증 지표를 확인하세요.</p></div>
-      <div class="actions"><button type="button" id="open-har">HAR 비교</button><label class="button file-label">JSON 불러오기<input id="upload" type="file" accept=".json,application/json"></label><button id="export" class="primary" type="button">보고서 저장</button></div>
+      <div class="actions">
+        <button type="button" id="open-har"><span aria-hidden="true" class="tool-icon compare-icon"></span>HAR 비교</button>
+        <label class="button file-label"><span aria-hidden="true" class="json-icon">{ }</span>JSON 불러오기<input id="upload" type="file" accept=".json,application/json"></label>
+        <button id="export" class="primary" type="button"><span aria-hidden="true" class="tool-icon save-icon"></span>보고서 저장</button>
+      </div>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
     <section id="har-pages" class="panel" aria-labelledby="har-pages-title" hidden>
       <h2 id="har-pages-title">HAR 페이지 비교</h2>
       <p id="har-scope"></p>
       <label for="har-detail">상세 점검 페이지</label>
-      <select id="har-detail"></select>
+      <span class="selector"><select id="har-detail"></select></span>
     </section>
     <section class="summary" aria-labelledby="service">
-      <div class="sample">
-        <div class="sample-top"><span class="sample-tag" id="origin">시연 데이터</span><span class="sample-note" id="coverage"></span></div>
-        <h2 id="service"></h2>
-        <label class="selector"><span class="sr">점검 기록 선택</span><select id="sample"><option value="release">첫 배포 비교</option><option value="fixed">후속 배포 비교</option><option value="partial">일부 기록 누락</option></select></label>
+      <div class="overview">
+        <div class="sample">
+          <span class="sample-tag" id="origin">시연 데이터</span>
+          <h2 id="service"></h2>
+          <div class="sample-controls">
+            <label class="selector"><span class="sr">점검 기록 선택</span><select id="sample"><option value="release">첫 배포 비교</option><option value="fixed">후속 배포 비교</option><option value="partial">일부 기록 누락</option></select></label>
+            <span class="sample-note" id="coverage"></span>
+          </div>
+        </div>
+        <div class="distribution">
+          <div class="ring" id="state-ring" aria-hidden="true"><span id="check-total"></span></div>
+          <dl class="legend" aria-label="현재 점검 상태 분포">
+            <div class="needs-review"><dt>조치 필요</dt><dd id="review-total"></dd></div>
+            <div class="passes"><dt>충족</dt><dd id="pass-total"></dd></div>
+            <div class="unmeasured"><dt>판단 보류</dt><dd id="unknown-total"></dd></div>
+          </dl>
+        </div>
       </div>
-      <div class="stat"><span>현재 조치 필요</span><strong id="issues"></strong><small id="previous"></small></div>
-      <div class="stat"><span>이번에 개선</span><strong id="resolved"></strong><small>이전 미충족 → 현재 충족</small></div>
-      <div class="stat"><span>신규 확인</span><strong id="added"></strong><small>이전 충족 → 현재 미충족</small></div>
+      <div class="metrics">
+        <div class="stat"><span class="stat-icon issue-icon" aria-hidden="true">!</span><div><h3>현재 조치 필요</h3><small id="previous"></small></div><strong id="issues"></strong></div>
+        <div class="stat"><span class="stat-icon resolved-icon" aria-hidden="true">✓</span><div><h3>이번에 개선</h3><small>이전 미충족 → 현재 충족</small></div><strong id="resolved"></strong></div>
+        <div class="stat"><span class="stat-icon added-icon" aria-hidden="true">+</span><div><h3>신규 확인</h3><small>이전 충족 → 현재 미충족</small></div><strong id="added"></strong></div>
+      </div>
     </section>
     <div class="layout">
       <section class="panel evidence-panel" aria-labelledby="results">
@@ -49,7 +71,7 @@
       </section>
       <aside>
         <section class="panel ask" aria-labelledby="ask-heading">
-          <span class="micro">EVIDENCE SEARCH</span><h2 id="ask-heading">점검 기록에 질문</h2>
+          <h2 id="ask-heading"><span class="search-icon" aria-hidden="true"></span>점검 기록에 질문</h2>
           <form id="ask-form"><label for="question" class="sr">점검 기록에 질문</label><input id="question" placeholder="어떤 기록이 궁금한가요?" maxlength="240" required><button type="submit">검색</button></form>
           <div class="suggestions"><button type="button" id="evidence-question">로그인 실패가 늘었어?</button><button type="button">무엇부터 고칠까?</button></div>
           <div id="answer" aria-live="polite"></div>
