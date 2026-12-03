@@ -149,7 +149,9 @@ PentestGPT에서 확인한 두 파일은 프로젝트 유지보수용이며 원�
 
 [수업 발표용 PowerPoint 내려받기](docs/TraceRoom-5min.pptx). 표지 포함 7장, 영상 포함 5분 구성이다. PowerPoint 슬라이드 쇼에서 4번째 장을 열면 파일에 내장된 60초 시연이 자동 재생된다. 5번째 장과 6번째 장에서 페이지별 점검 결과와 로그인 실패율을 다시 볼 수 있다. 각 장의 발표자 노트에 시간과 대본이 있다.
 
-발표 자료는 SlidesCarnival의 무료 흑백 템플릿에 한글 본문, 실행 결과와 시연 영상을 넣어 편집했다. [Minimal Black 원본](https://www.slidescarnival.com/template/jacquenetta-free-presentation-template/1929/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+![TraceRoom 발표 표지와 로그인 실패율 비교 슬라이드](docs/presentation-preview.png)
+
+발표 자료는 SlidesCarnival의 무료 Clean Minimal 템플릿을 바탕으로 만들었다. 한글 글꼴과 앱의 보라색 강조색을 적용하고 실제 점검 화면과 시연 영상을 넣었다. [템플릿 원본](https://www.slidescarnival.com/template/viola-free-presentation-template/414/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 아래 순서는 영상 대신 앱으로 직접 시연할 때 사용할 수 있다.
 
