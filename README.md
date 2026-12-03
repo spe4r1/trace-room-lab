@@ -171,6 +171,8 @@ PentestGPT에서 확인한 두 파일은 프로젝트 유지보수용이며 원�
 
 ## 5분 발표 순서
 
+[5분 발표 대본 읽기](docs/TraceRoom-script.md) · [인쇄용 대본 PDF](docs/TraceRoom-script.pdf)
+
 [발표용 PowerPoint](docs/TraceRoom-5min.pptx) · [발표용 PDF](docs/TraceRoom-5min.pdf). 본문 7장은 영상 포함 5분 구성이고, 8번째 장은 강의 쪽수와 적용 범위를 정리한 참고용 부록이다. 4번째 장에서 PowerPoint는 내장된 60초 영상을 자동 재생하고 PDF는 영상 링크를 제공한다. 5–7번째 장은 페이지별 차이, 질문 검색, 기록 누락 처리의 실험 결과다. 각 본문 슬라이드의 발표자 노트에 시간과 대본이 있다.
 
 ![TraceRoom 발표 표지와 로그인 실패율 비교 슬라이드](docs/presentation-preview.png)
